@@ -1,0 +1,41 @@
+datasource db {
+  provider = "sqlite"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Employee {
+  id          Int          @id @default(autoincrement())
+  employeeId  String       @unique @map("employee_id")
+  name        String
+  roleType    String       @map("role_type")
+  department  String?
+  createdAt   DateTime     @default(now()) @map("created_at")
+  drawRecord  DrawRecord?
+}
+
+model Prize {
+  id            Int          @id @default(autoincrement())
+  name          String
+  value         Int
+  quantity      Int
+  remaining     Int
+  imageUrl      String?      @map("image_url")
+  requireRoleA  Boolean      @default(false) @map("require_role_a") // true = 只有A角色可抽, false = 所有人可抽
+  createdAt     DateTime     @default(now()) @map("created_at")
+  drawRecords   DrawRecord[]
+}
+
+model DrawRecord {
+  id         Int      @id @default(autoincrement())
+  employeeId String   @unique @map("employee_id")
+  prizeId    Int      @map("prize_id")
+  prizeName  String   @map("prize_name")
+  prizeValue Int      @map("prize_value")
+  drawnAt    DateTime @default(now()) @map("drawn_at")
+
+  employee   Employee @relation(fields: [employeeId], references: [employeeId])
+  prize      Prize    @relation(fields: [prizeId], references: [id])
+}
