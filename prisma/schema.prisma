@@ -13,6 +13,8 @@ model Employee {
   roleType    String       @map("role_type")
   department  String?
   hireDate    String?      @map("hire_date")
+  hasCheckedIn Boolean     @default(false) @map("has_checked_in")
+  checkedInAt DateTime?    @map("checked_in_at")
   createdAt   DateTime     @default(now()) @map("created_at")
   drawRecord  DrawRecord?
 }

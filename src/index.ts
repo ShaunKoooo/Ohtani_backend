@@ -133,14 +133,36 @@ app.post('/api/checkin', async (req, res) => {
       });
     }
 
+    // 檢查是否已經報到過
+    if (employee.hasCheckedIn) {
+      return res.status(400).json({
+        success: false,
+        error: '該員工已經報到過',
+        employee: {
+          name: employee.name,
+          employeeId: employee.employeeId,
+          checkedInAt: employee.checkedInAt,
+        },
+      });
+    }
+
+    // 更新報到狀態
+    const updatedEmployee = await prisma.employee.update({
+      where: { employeeId },
+      data: {
+        hasCheckedIn: true,
+        checkedInAt: new Date(),
+      },
+    });
+
     // 檢查是否已經抽過獎
     const drawRecord = await prisma.drawRecord.findUnique({
-      where: { employeeId: employee.employeeId },
+      where: { employeeId: updatedEmployee.employeeId },
     });
 
     // 根據 roleType 判定職位
     let position = '';
-    switch (employee.roleType) {
+    switch (updatedEmployee.roleType) {
       case 'A':
         position = 'A級員工（到職≥1年）';
         break;
@@ -154,18 +176,20 @@ app.post('/api/checkin', async (req, res) => {
         position = '未分類';
     }
 
-    console.log(`✅ 員工報到: ${employee.name} (${employee.employeeId})`);
+    console.log(`✅ 員工報到: ${updatedEmployee.name} (${updatedEmployee.employeeId})`);
 
     res.json({
       success: true,
       message: '報到成功',
       employee: {
-        name: employee.name,
-        employeeId: employee.employeeId,
-        hireDate: employee.hireDate || '未提供',
-        department: employee.department || '未分類',
+        name: updatedEmployee.name,
+        employeeId: updatedEmployee.employeeId,
+        hireDate: updatedEmployee.hireDate || '未提供',
+        department: updatedEmployee.department || '未分類',
         position,
-        roleType: employee.roleType,
+        roleType: updatedEmployee.roleType,
+        hasCheckedIn: updatedEmployee.hasCheckedIn,
+        checkedInAt: updatedEmployee.checkedInAt,
         hasDrawn: !!drawRecord,
       },
     });
@@ -201,6 +225,8 @@ app.get('/api/employees', async (_req, res) => {
           roleType: emp.roleType,
           department: emp.department,
           hireDate: emp.hireDate,
+          hasCheckedIn: emp.hasCheckedIn,
+          checkedInAt: emp.checkedInAt,
           hasDrawn: !!drawRecord,
           prize: drawRecord
             ? { name: drawRecord.prizeName, value: drawRecord.prizeValue }
@@ -1014,6 +1040,7 @@ app.get('/api/draw/latest', async (req, res) => {
 app.get('/api/stats', async (_req, res) => {
   try {
     const totalEmployees = await prisma.employee.count();
+    const checkedInCount = await prisma.employee.count({ where: { hasCheckedIn: true } });
     const drawnCount = await prisma.drawRecord.count();
     const roleACount = await prisma.employee.count({ where: { roleType: 'A' } });
     const roleBCount = await prisma.employee.count({ where: { roleType: 'B' } });
@@ -1053,6 +1080,8 @@ app.get('/api/stats', async (_req, res) => {
       stats: {
         employees: {
           total: totalEmployees,
+          checkedIn: checkedInCount,
+          notCheckedIn: totalEmployees - checkedInCount,
           drawn: drawnCount,
           undrawn: totalEmployees - drawnCount,
           roleA: roleACount,

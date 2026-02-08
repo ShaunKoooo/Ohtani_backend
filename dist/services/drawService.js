@@ -72,6 +72,9 @@ export async function hasEmployeeDrawn(prisma, employeeId) {
  * - A 角色：可抽所有獎品
  * - B 角色：只能抽萬元以下獎品
  * - C 角色：不可抽獎（來賓、廠商、協力廠商等）
+ *
+ * 報到規則：
+ * - 只有已報到的員工才能參與抽獎
  */
 export async function getAvailableEmployees(prisma) {
     // 取得所有員工
@@ -82,8 +85,13 @@ export async function getAvailableEmployees(prisma) {
     });
     const drawnIds = new Set(drawnEmployeeIds.map((record) => record.employeeId));
     // 過濾出尚未抽獎且可以抽獎的員工
-    // C 角色不可抽獎，直接排除
-    return allEmployees.filter((employee) => !drawnIds.has(employee.employeeId) && employee.roleType !== 'C');
+    // 條件：
+    // 1. 未抽過獎
+    // 2. 角色不是 C（C 角色不可抽獎）
+    // 3. 已經報到（hasCheckedIn 為 true）
+    return allEmployees.filter((employee) => !drawnIds.has(employee.employeeId) &&
+        employee.roleType !== 'C' &&
+        employee.hasCheckedIn === true);
 }
 /**
  * 取得抽獎統計資料

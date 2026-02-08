@@ -30,6 +30,9 @@ export declare function hasEmployeeDrawn(prisma: PrismaClient, employeeId: strin
  * - A 角色：可抽所有獎品
  * - B 角色：只能抽萬元以下獎品
  * - C 角色：不可抽獎（來賓、廠商、協力廠商等）
+ *
+ * 報到規則：
+ * - 只有已報到的員工才能參與抽獎
  */
 export declare function getAvailableEmployees(prisma: PrismaClient): Promise<{
     id: number;
@@ -38,6 +41,9 @@ export declare function getAvailableEmployees(prisma: PrismaClient): Promise<{
     employeeId: string;
     roleType: string;
     department: string | null;
+    hireDate: string | null;
+    hasCheckedIn: boolean;
+    checkedInAt: Date | null;
 }[]>;
 /**
  * 取得抽獎統計資料
@@ -89,6 +95,9 @@ export declare function batchDraw(prisma: PrismaClient): Promise<({
         employeeId: string;
         roleType: string;
         department: string | null;
+        hireDate: string | null;
+        hasCheckedIn: boolean;
+        checkedInAt: Date | null;
     };
 } & {
     id: number;
