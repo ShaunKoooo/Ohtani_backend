@@ -126,6 +126,7 @@ app.get('/api/employees', async (_req, res) => {
           name: emp.name,
           roleType: emp.roleType,
           department: emp.department,
+          hireDate: emp.hireDate,
           hasDrawn: !!drawRecord,
           prize: drawRecord
             ? { name: drawRecord.prizeName, value: drawRecord.prizeValue }
@@ -152,7 +153,7 @@ app.get('/api/employees', async (_req, res) => {
  */
 app.post('/api/employees', async (req, res) => {
   try {
-    const { employeeId, name, roleType, department } = req.body;
+    const { employeeId, name, roleType, department, hireDate } = req.body;
 
     if (!employeeId || !name || !roleType) {
       return res.status(400).json({
@@ -169,7 +170,7 @@ app.post('/api/employees', async (req, res) => {
     }
 
     const employee = await prisma.employee.create({
-      data: { employeeId, name, roleType, department },
+      data: { employeeId, name, roleType, department, hireDate },
     });
 
     res.status(201).json({
@@ -285,6 +286,7 @@ app.post('/api/employees/upload-csv', upload.single('file'), async (req, res) =>
         name,
         roleType,
         department: department || company || '未分類',
+        hireDate,
       });
     }
 
