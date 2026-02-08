@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import multer from 'multer';
+import { parse } from 'csv-parse/sync';
 import { PrismaClient } from '@prisma/client';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 import { drawRandomPrize, getAvailableEmployees } from './services/drawService.js';
@@ -17,6 +19,44 @@ const adapter = new PrismaBetterSqlite3({
   url: dbUrl,
 });
 const prisma = new PrismaClient({ adapter });
+
+// ============================================
+// 檔案上傳設定
+// ============================================
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+});
+
+/**
+ * 根據到職日期計算角色
+ * 基準日：2026/03/06
+ *
+ * - 到職 < 3 個月   → C 角色（不可抽獎）
+ * - 到職 ≥ 3 個月 且 < 1 年 → B 角色（僅萬元以下）
+ * - 到職 ≥ 1 年     → A 角色（可抽所有獎品）
+ */
+function calculateRoleByHireDate(hireDateStr: string): 'A' | 'B' | 'C' {
+  const REFERENCE_DATE = new Date('2026-03-06');
+
+  // 將 2024/01/01 轉換為 Date 物件
+  const parts = hireDateStr.split('/');
+  const hireDate = new Date(`${parts[0]}-${parts[1]}-${parts[2]}`);
+
+  // 計算相差天數
+  const diffTime = REFERENCE_DATE.getTime() - hireDate.getTime();
+  const diffDays = diffTime / (1000 * 60 * 60 * 24);
+  const diffMonths = diffDays / 30;
+
+  if (diffMonths < 3) {
+    return 'C'; // 到職未滿 3 個月
+  } else if (diffMonths < 12) {
+    return 'B'; // 到職 3 個月以上未滿 1 年
+  } else {
+    return 'A'; // 到職 1 年以上
+  }
+}
 
 // ============================================
 // 抽獎狀態管理（記錄當前要抽的獎項）
@@ -151,7 +191,7 @@ app.post('/api/employees', async (req, res) => {
 
 /**
  * POST /api/employees/batch
- * 批次匯入員工資料
+ * 批次匯入員工資料（JSON 格式）
  */
 app.post('/api/employees/batch', async (req, res) => {
   try {
@@ -178,6 +218,138 @@ app.post('/api/employees/batch', async (req, res) => {
     res.status(500).json({
       success: false,
       error: 'Failed to create employees',
+    });
+  }
+});
+
+/**
+ * POST /api/employees/upload-csv
+ * 上傳 CSV 檔案批次匯入員工
+ *
+ * CSV 格式：
+ * 員編,姓名,扣繳單位名稱,到職日期,部門名稱,部門代碼,職位名稱,參加
+ *
+ * 角色判定規則（基準日：2026/03/06）：
+ * - 到職 < 3 個月   → C 角色（不可抽獎）
+ * - 到職 ≥ 3 個月 且 < 1 年 → B 角色（僅萬元以下）
+ * - 到職 ≥ 1 年     → A 角色（可抽所有獎品）
+ */
+app.post('/api/employees/upload-csv', upload.single('file'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        error: '請上傳 CSV 檔案',
+      });
+    }
+
+    // 解析 CSV
+    const csvContent = req.file.buffer.toString('utf-8');
+    const records = parse(csvContent, {
+      skip_empty_lines: true,
+      relax_column_count: true,
+    });
+
+    const employees = [];
+    const skipped = [];
+    const REFERENCE_DATE = new Date('2026-03-06');
+
+    // 跳過前 3 行（標題）
+    for (let i = 3; i < records.length; i++) {
+      const row = records[i];
+      if (!row || row.length < 8) continue;
+
+      const employeeId = row[0]?.trim();
+      const name = row[1]?.trim();
+      const company = row[2]?.trim();
+      const hireDate = row[3]?.trim();
+      const department = row[4]?.trim();
+      const attendance = row[7]?.trim();
+
+      // 只處理有出席的員工
+      if (!employeeId || !name || !hireDate) {
+        skipped.push({ row: i + 1, reason: '缺少必要欄位' });
+        continue;
+      }
+
+      if (attendance !== '是，我會出席') {
+        skipped.push({ employeeId, name, reason: '不克參加' });
+        continue;
+      }
+
+      // 根據到職日期計算角色
+      const roleType = calculateRoleByHireDate(hireDate);
+
+      employees.push({
+        employeeId,
+        name,
+        roleType,
+        department: department || company || '未分類',
+      });
+    }
+
+    if (employees.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: '沒有有效的員工資料',
+        skipped,
+      });
+    }
+
+    // 檢查哪些員工編號已經存在
+    const existingEmployees = await prisma.employee.findMany({
+      where: {
+        employeeId: {
+          in: employees.map((e) => e.employeeId),
+        },
+      },
+      select: { employeeId: true },
+    });
+
+    const existingIds = new Set(existingEmployees.map((e) => e.employeeId));
+
+    // 過濾掉已存在的員工
+    const newEmployees = employees.filter((e) => !existingIds.has(e.employeeId));
+    const duplicates = employees.filter((e) => existingIds.has(e.employeeId));
+
+    if (newEmployees.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: '所有員工編號都已存在',
+        duplicates: duplicates.map((e) => e.employeeId),
+      });
+    }
+
+    // 批次匯入新員工
+    const result = await prisma.employee.createMany({
+      data: newEmployees,
+    });
+
+    // 統計角色分布
+    const roleStats = {
+      A: newEmployees.filter((e) => e.roleType === 'A').length,
+      B: newEmployees.filter((e) => e.roleType === 'B').length,
+      C: newEmployees.filter((e) => e.roleType === 'C').length,
+    };
+
+    res.status(201).json({
+      success: true,
+      count: result.count,
+      message: `成功匯入 ${result.count} 位員工`,
+      stats: roleStats,
+      duplicates: duplicates.length > 0 ? duplicates.map((e) => e.employeeId) : undefined,
+      skipped: skipped.length > 0 ? skipped : undefined,
+    });
+
+    console.log(`✅ CSV 匯入完成: ${result.count} 位員工`);
+    console.log(`   A 角色: ${roleStats.A} 人`);
+    console.log(`   B 角色: ${roleStats.B} 人`);
+    console.log(`   C 角色: ${roleStats.C} 人`);
+  } catch (error) {
+    console.error('Error uploading CSV:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to upload CSV',
     });
   }
 });
