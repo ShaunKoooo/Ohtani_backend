@@ -121,10 +121,10 @@ app.post('/api/employees', async (req, res) => {
       });
     }
 
-    if (roleType !== 'A' && roleType !== 'B') {
+    if (roleType !== 'A' && roleType !== 'B' && roleType !== 'C') {
       return res.status(400).json({
         success: false,
-        error: 'roleType must be "A" or "B"',
+        error: 'roleType must be "A", "B", or "C"',
       });
     }
 
@@ -769,6 +769,7 @@ app.get('/api/stats', async (_req, res) => {
     const drawnCount = await prisma.drawRecord.count();
     const roleACount = await prisma.employee.count({ where: { roleType: 'A' } });
     const roleBCount = await prisma.employee.count({ where: { roleType: 'B' } });
+    const roleCCount = await prisma.employee.count({ where: { roleType: 'C' } });
 
     const totalPrizesAgg = await prisma.prize.aggregate({
       _sum: { quantity: true, remaining: true },
@@ -808,6 +809,7 @@ app.get('/api/stats', async (_req, res) => {
           undrawn: totalEmployees - drawnCount,
           roleA: roleACount,
           roleB: roleBCount,
+          roleC: roleCCount,
         },
         prizes: {
           total: totalPrizesAgg._sum.quantity || 0,
