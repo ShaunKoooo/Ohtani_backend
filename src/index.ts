@@ -105,6 +105,80 @@ app.get('/health', (_req, res) => {
 // ============================================
 
 /**
+ * POST /api/checkin
+ * 員工報到 API
+ * Body: { employeeId: string }
+ * 返回：員工資訊（姓名、員工編號、到職日期、部門、職位）
+ */
+app.post('/api/checkin', async (req, res) => {
+  try {
+    const { employeeId } = req.body;
+
+    if (!employeeId) {
+      return res.status(400).json({
+        success: false,
+        error: '請提供員工編號',
+      });
+    }
+
+    // 查詢員工資料
+    const employee = await prisma.employee.findUnique({
+      where: { employeeId },
+    });
+
+    if (!employee) {
+      return res.status(404).json({
+        success: false,
+        error: '找不到該員工編號',
+      });
+    }
+
+    // 檢查是否已經抽過獎
+    const drawRecord = await prisma.drawRecord.findUnique({
+      where: { employeeId: employee.employeeId },
+    });
+
+    // 根據 roleType 判定職位
+    let position = '';
+    switch (employee.roleType) {
+      case 'A':
+        position = 'A級員工（到職≥1年）';
+        break;
+      case 'B':
+        position = 'B級員工（到職3個月~1年）';
+        break;
+      case 'C':
+        position = 'C級員工（到職<3個月）';
+        break;
+      default:
+        position = '未分類';
+    }
+
+    console.log(`✅ 員工報到: ${employee.name} (${employee.employeeId})`);
+
+    res.json({
+      success: true,
+      message: '報到成功',
+      employee: {
+        name: employee.name,
+        employeeId: employee.employeeId,
+        hireDate: employee.hireDate || '未提供',
+        department: employee.department || '未分類',
+        position,
+        roleType: employee.roleType,
+        hasDrawn: !!drawRecord,
+      },
+    });
+  } catch (error) {
+    console.error('Error during check-in:', error);
+    res.status(500).json({
+      success: false,
+      error: '報到失敗，請稍後再試',
+    });
+  }
+});
+
+/**
  * GET /api/employees
  * 取得所有員工資料
  */
