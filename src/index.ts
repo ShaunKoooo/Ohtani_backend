@@ -162,6 +162,7 @@ app.get('/api/employees/:employeeId', async (req, res) => {
         department: employee.department || '未分類',
         position,
         roleType: employee.roleType,
+        tableNumber: employee.tableNumber || null,
         hasCheckedIn: employee.hasCheckedIn,
         checkedInAt: employee.checkedInAt,
         hasDrawn: !!drawRecord,
@@ -260,6 +261,7 @@ app.post('/api/checkin', async (req, res) => {
         department: updatedEmployee.department || '未分類',
         position,
         roleType: updatedEmployee.roleType,
+        tableNumber: updatedEmployee.tableNumber || null,
         hasCheckedIn: updatedEmployee.hasCheckedIn,
         checkedInAt: updatedEmployee.checkedInAt,
         hasDrawn: !!drawRecord,
@@ -297,6 +299,7 @@ app.get('/api/employees', async (_req, res) => {
           roleType: emp.roleType,
           department: emp.department,
           hireDate: emp.hireDate,
+          tableNumber: emp.tableNumber,
           hasCheckedIn: emp.hasCheckedIn,
           checkedInAt: emp.checkedInAt,
           hasDrawn: !!drawRecord,
@@ -400,7 +403,7 @@ app.post('/api/employees/batch', async (req, res) => {
  * 上傳 CSV 檔案批次匯入員工
  *
  * CSV 格式：
- * 員編,姓名,扣繳單位名稱,到職日期,部門名稱,部門代碼,職位名稱,參加
+ * 員編,姓名,扣繳單位名稱,到職日期,部門名稱,部門代碼,職位名稱,參加,桌數
  *
  * 角色判定規則（基準日：2026/03/06）：
  * - 到職 < 3 個月   → C 角色（不可抽獎）
@@ -438,6 +441,7 @@ app.post('/api/employees/upload-csv', upload.single('file'), async (req, res) =>
       const hireDate = row[3]?.trim();
       const department = row[4]?.trim();
       const attendance = row[7]?.trim();
+      const tableNumber = row[8]?.trim(); // 新增：桌數欄位
 
       // 只處理有出席的員工
       if (!employeeId || !name || !hireDate) {
@@ -459,6 +463,7 @@ app.post('/api/employees/upload-csv', upload.single('file'), async (req, res) =>
         roleType,
         department: department || company || '未分類',
         hireDate,
+        tableNumber: tableNumber || null, // 新增：桌數
       });
     }
 
